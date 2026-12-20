@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# to-jpeg <image> <out.jpg> [longest-edge]
+#
+# Any picture as a JPEG no larger than a model needs to see it (1568 px on the long edge unless told otherwise).
+set -euo pipefail
+[ $# -ge 2 ] || { echo "usage: to-jpeg <image> <out.jpg> [longest-edge]" >&2; exit 2; }
+max=${3:-1568}
+mkdir -p "$(dirname "$2")"
+ffmpeg -v error -y -i "$1" -frames:v 1 \
+  -vf "scale='if(gt(iw,ih),min(${max},iw),-2)':'if(gt(iw,ih),-2,min(${max},ih))'" -q:v 3 "$2"

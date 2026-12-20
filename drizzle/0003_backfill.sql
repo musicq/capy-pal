@@ -1,0 +1,1 @@
+ALTER TABLE "connections" ADD COLUMN "backfilled_at" timestamp with time zone;

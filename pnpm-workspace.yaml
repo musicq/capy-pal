@@ -1,0 +1,7 @@
+# Which dependencies may run install scripts. esbuild (drizzle-kit, vitest) downloads its binary in one.
+# pi-ai (the model layer) pulls in @google/genai, whose preinstall only echoes, and protobufjs, whose
+# postinstall only warns about version schemes.
+allowBuilds:
+  esbuild: true
+  '@google/genai': false
+  protobufjs: false

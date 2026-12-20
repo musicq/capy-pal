@@ -1,0 +1,4 @@
+node_modules/
+.env
+# the local embedded database (PGlite) when DATABASE_URL is not set
+/data/

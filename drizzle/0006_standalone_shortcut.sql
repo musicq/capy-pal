@@ -1,0 +1,1 @@
+ALTER TABLE "iphone_devices" ADD COLUMN "shortcut" jsonb;

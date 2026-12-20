@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""transcribe <audio or video file>
+
+Speech to text with a local Whisper model: no key, nothing leaves this machine. Prints a header line
+(`# language=zh duration=12.3`) and then one line per stretch of speech, `[m:ss] words`. A file with no sound in it
+prints the header alone. The model is WHISPER_MODEL (small by default; large-v3-turbo hears better and is slower).
+"""
+import os
+import sys
+
+# In a container with a CPU quota the math library's threads spin waiting for each other and a six-second clip takes
+# minutes (measured 2026-11-29). Telling them to sleep while they wait brings it back to seconds.
+THREADS = os.environ.get("WHISPER_THREADS", "4")
+os.environ["OMP_NUM_THREADS"] = THREADS
+os.environ["OMP_WAIT_POLICY"] = "PASSIVE"
+os.environ["KMP_BLOCKTIME"] = "0"
+
+# Whisper writes Chinese in whichever script it feels like; a first line in the wanted one settles it. The prompt is
+# Chinese on purpose: "What follows are sentences in Mandarin, in Simplified Chinese."
+PROMPTS = {"zh": os.environ.get("WHISPER_ZH_PROMPT", "以下是普通话的句子，使用简体中文。")}
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print(__doc__.strip().splitlines()[0], file=sys.stderr)
+        return 2
+    path = os.path.expanduser(sys.argv[1])
+    if not os.path.isfile(path):
+        print(f"no such file: {path}", file=sys.stderr)
+        return 1
+    from faster_whisper import WhisperModel
+    from faster_whisper.audio import decode_audio
+
+    try:
+        audio = decode_audio(path, sampling_rate=16000)
+    except Exception as e:  # no audio stream, or not media at all
+        print(f"could not read audio from {path}: {e}", file=sys.stderr)
+        return 1
+    duration = len(audio) / 16000
+    if duration < 0.2:
+        print(f"# language=none duration={duration:.1f}")
+        return 0
+
+    model = WhisperModel(
+        os.environ.get("WHISPER_MODEL", "small"),
+        device="cpu",
+        compute_type="int8",
+        cpu_threads=int(THREADS),
+        download_root=os.environ.get("WHISPER_DIR") or None,
+    )
+    language, _, _ = model.detect_language(audio)
+    # the VAD drops silence, which Whisper otherwise fills with words nobody said
+    segments, _ = model.transcribe(
+        audio, language=language, initial_prompt=PROMPTS.get(language), vad_filter=True, beam_size=5
+    )
+    print(f"# language={language} duration={duration:.1f}")
+    for s in segments:
+        text = s.text.strip()
+        if text:
+            print(f"[{int(s.start) // 60}:{int(s.start) % 60:02d}] {text}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

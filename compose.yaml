@@ -1,0 +1,127 @@
+# docker compose up -d        the assistant, the computers and their way out (egress)
+# docker compose up -d door   only the first computer, its way out, and a door to it on 127.0.0.1:7410, for when you
+#                             run the assistant yourself (pnpm start / pnpm chat). `docker compose rm -sf door` shuts it
+#
+# One computer per person, never shared: a person's files, processes and network are theirs alone. Two are declared;
+# one that nobody has yet idles at about 17 MB of memory. To make room for a third person, copy a `computer-N` block
+# and its volume and network, add its URL to COMPUTER_URLS below, put the network on `assistant` and `egress`, and put
+# a COMPUTER_TOKEN_N in .env.
+
+# The project name is fixed so containers and volumes keep their names wherever this folder is cloned or moved. To run
+# a second copy beside this one, give it another with COMPOSE_PROJECT_NAME in its .env.
+name: capy-pal
+
+# The agent's own machine. It holds none of your keys; what it keeps is in its home directory.
+x-computer: &computer
+  build: ./computer
+  image: capy-pal-computer
+  restart: unless-stopped
+  init: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  pids_limit: 512
+  # a ceiling, not a reservation. Whisper wants the room: a voice message is transcribed in here
+  mem_limit: 4g
+  cpus: 4
+  depends_on: [egress]
+
+# A computer's network has no route out. What it may reach, the public internet over http and https, it reaches through
+# the egress proxy; commands that don't read these variables (ssh, ping, raw sockets) reach nothing.
+x-computer-env: &computer-env
+  HTTP_PROXY: http://egress:3128
+  HTTPS_PROXY: http://egress:3128
+  http_proxy: http://egress:3128
+  https_proxy: http://egress:3128
+  NO_PROXY: localhost,127.0.0.1,::1
+  no_proxy: localhost,127.0.0.1,::1
+  # Node's own fetch and http/https ignore the variables above unless told to read them
+  NODE_USE_ENV_PROXY: '1'
+  # the speech model is in the image: no need to ask the hub about it every time something is transcribed
+  HF_HUB_OFFLINE: '1'
+
+# What stands on a computer's network next to it. Nothing here needs privileges, a writable disk, or to route packets.
+x-neighbour: &neighbour
+  build: ./egress
+  image: capy-pal-egress
+  restart: unless-stopped
+  init: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  read_only: true
+  pids_limit: 128
+  mem_limit: 256m
+  cpus: 1
+  sysctls:
+    net.ipv4.ip_forward: 0
+
+services:
+  assistant:
+    build: .
+    env_file: .env
+    environment:
+      COMPUTER_URLS: http://computer-1:7410,http://computer-2:7410
+      DATA_DIR: /data/pglite
+    volumes:
+      - assistant-data:/data
+    ports:
+      # Google authorization and iPhone sync share this listener. For phone access, publish it through
+      # your HTTPS endpoint (README → Connect your own iPhone). Agent computer networks are refused.
+      - '127.0.0.1:8788:8788'
+    sysctls:
+      net.ipv4.ip_forward: 0
+    # on every computer's network, as only `egress` also is: the computers can't reach one another
+    networks: [default, seat-1, seat-2]
+    depends_on: [computer-1, computer-2]
+    restart: unless-stopped
+    init: true
+
+  # The computers' only way out (egress/proxy.mjs): public addresses on ports 80 and 443, and nothing on this host,
+  # its networks or the other computers. One line per connection in `docker compose logs egress`. It holds no secrets.
+  egress:
+    <<: *neighbour
+    # EGRESS_PORTS widens what the computers may connect to, e.g. '80,443,8080'
+    environment:
+      EGRESS_PORTS: ${EGRESS_PORTS:-80,443}
+    networks: [default, seat-1, seat-2]
+
+  # For an assistant running on this host: 127.0.0.1:7410 here is the first computer's runner (egress/door.mjs). Docker
+  # publishes nothing from an internal network, so the port can't be the computer's own. Never published beyond this
+  # host, and not started unless asked for by name.
+  door:
+    <<: *neighbour
+    profiles: [door]
+    command: [node, /opt/egress/door.mjs]
+    environment:
+      PORT: 7410
+      DOOR_TO: computer-1:7410
+    ports: ['127.0.0.1:7410:7410']
+    networks: [default, seat-1]
+    depends_on: [computer-1]
+
+  computer-1:
+    <<: *computer
+    environment:
+      <<: *computer-env
+      COMPUTER_TOKEN: ${COMPUTER_TOKEN_1:?set COMPUTER_TOKEN_1 in .env}
+    volumes: ['computer-home-1:/home/agent']
+    networks: [seat-1]
+
+  computer-2:
+    <<: *computer
+    environment:
+      <<: *computer-env
+      COMPUTER_TOKEN: ${COMPUTER_TOKEN_2:?set COMPUTER_TOKEN_2 in .env}
+    volumes: ['computer-home-2:/home/agent']
+    networks: [seat-2]
+
+# internal: no route to anywhere else, so a computer reaches only what stands on its own network
+networks:
+  seat-1:
+    internal: true
+  seat-2:
+    internal: true
+
+volumes:
+  assistant-data:
+  computer-home-1:
+  computer-home-2:

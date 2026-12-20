@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# video-sheet <video> <out.jpg>
+#
+# A video as one picture a model can read: frames taken evenly across it, each stamped with its time, laid out in a
+# grid left to right, top to bottom. Prints one line: duration=<s> frames=<n> grid=<cols>x<rows> every=<s> audio=<yes|no>
+set -euo pipefail
+[ $# -eq 2 ] || { echo "usage: video-sheet <video> <out.jpg>" >&2; exit 2; }
+in=$1 out=$2
+
+duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$in" | head -1)
+[ -n "$duration" ] && [ "$duration" != "N/A" ] || { echo "not a video: $in" >&2; exit 1; }
+audio=$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$in" | head -1)
+
+# a few seconds get four frames, a minute nine, anything longer sixteen
+read -r cols rows <<<"$(awk -v d="$duration" 'BEGIN { if (d < 8) print "2 2"; else if (d < 60) print "3 3"; else print "4 4" }')"
+n=$((cols * rows))
+every=$(awk -v d="$duration" -v n="$n" 'BEGIN { printf "%.3f", d / n }')
+font=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+
+# one frame from the middle of each of the n equal stretches
+ffmpeg -v error -y -i "$in" -an -frames:v 1 -vf "\
+fps=1/${every}:start_time=0:round=near,\
+scale=480:-2,\
+drawtext=fontfile=${font}:text='%{pts\:gmtime\:0\:%M\\\\\:%S}':x=8:y=8:fontsize=22:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=4,\
+tile=${cols}x${rows}:padding=4:color=black" -q:v 4 "$out"
+
+echo "duration=$(printf '%.1f' "$duration") frames=$n grid=${cols}x${rows} every=$(printf '%.1f' "$every") audio=$([ -n "$audio" ] && echo yes || echo no)"

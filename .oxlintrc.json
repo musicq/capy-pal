@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "env": { "es2024": true, "node": true },
+  "rules": {
+    // helpers that close over a factory's deps, or sit next to their only caller, are deliberate
+    "unicorn/consistent-function-scoping": "off"
+  },
+  "ignorePatterns": ["drizzle/**"]
+}

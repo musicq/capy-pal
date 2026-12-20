@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Connect my iPhone · Capy</title>
+    <link rel="stylesheet" href="./guide.css" />
+  </head>
+  <body>
+    <main>
+      <header><span aria-hidden="true" class="brand">c</span> Capy <small>Connect my iPhone</small></header>
+      <article>
+        <ol class="steps" aria-label="Connection progress" hidden id="steps">
+          <li data-step="pair">Choose</li>
+          <li data-step="install">Install</li>
+          <li data-step="apps" hidden>Pick apps</li>
+          <li data-step="verify">Receipt</li>
+        </ol>
+        <section id="intro">
+          <h1>Start from your Capy chat</h1>
+          <p>
+            In the chat where you usually talk to Capy, send “Connect my iPhone”, then open the full link in the reply
+            on your own iPhone.
+          </p>
+          <p class="hint">
+            Everyone gets their own link, valid for ten minutes. Open it in Safari so downloading the file later is
+            easy.
+          </p>
+        </section>
+        <form hidden id="pair">
+          <h1 tabindex="-1">What should Capy keep an eye on?</h1>
+          <p class="lead">Tick what you're willing to share. Your iPhone will ask for access to each item later.</p>
+          <fieldset>
+            <legend>Share with my chat assistant</legend>
+            <div class="grid">
+              <label class="option"
+                ><input type="checkbox" name="calendar" /><span
+                  ><b>Calendar</b><small>Events for the next 14 days</small></span
+                ></label
+              >
+              <label class="option"
+                ><input type="checkbox" name="reminders" /><span
+                  ><b>Reminders</b><small>To-dos not yet completed</small></span
+                ></label
+              >
+              <label class="option"
+                ><input type="checkbox" name="steps" /><span
+                  ><b>Steps</b><small>Daily steps for the last 7 days</small></span
+                ></label
+              >
+              <label class="option"
+                ><input type="checkbox" name="sleep" /><span
+                  ><b>Sleep</b><small>Daily sleep time for the last 7 days</small></span
+                ></label
+              >
+              <label class="option wide"
+                ><input type="checkbox" name="notifications" /><span
+                  ><b>App notifications · iOS 27 and later</b
+                  ><small
+                    >Capy reads them, alerts you to important ones right away and can save ordinary ones for a later
+                    digest</small
+                  ></span
+                ></label
+              >
+            </div>
+          </fieldset>
+          <p id="notifyInfo" hidden class="notice">
+            After installing, choose at the top of Capy-Sync which apps' notifications to share. The source, title and
+            body of each new notification are saved on your own Capy computer. The relay only forwards them; Capy reads
+            them with the configured AI and decides whether to alert you. Only choose apps you're willing to share.
+          </p>
+          <label class="optional" id="proactive" hidden
+            ><input type="checkbox" name="notify" /> Also let Capy take a look when my calendar, to-dos or health
+            change</label
+          >
+          <p class="hint">
+            The chosen data is tied only to your own chat account and may be given to the AI your assistant uses. An
+            existing pairing will be replaced. Say “Disconnect my iPhone” in the chat to revoke the connection.
+          </p>
+          <button>Confirm and continue</button>
+        </form>
+        <section id="install" hidden>
+          <h1 tabindex="-1">Add Capy-Sync to your iPhone</h1>
+          <p class="lead">Paired. Just add this one shortcut.</p>
+          <ol class="guide">
+            <li>
+              <b>Copy your personal configuration</b>
+              <p>
+                It works as this phone's upload key. Paste it only into your own shortcut, and never forward the
+                configuration or the configured shortcut.
+              </p>
+              <button type="button" id="copy">Copy personal configuration</button>
+              <p class="feedback" id="copyState" role="status"></p>
+              <div id="manual" hidden>
+                <label for="config">Long-press the text below, select all and copy</label
+                ><textarea readonly id="config" rows="3"></textarea>
+              </div>
+            </li>
+            <li>
+              <b>Download and open Capy-Sync</b>
+              <p>
+                Tap the button below, then open the downloaded Capy-Sync file. If you can't find it, open it from Files
+                → Downloads.
+              </p>
+              <a class="button secondary" href="./Capy-Sync.shortcut" download="Capy-Sync.shortcut" id="download"
+                >Download the shortcut</a
+              >
+            </li>
+            <li>
+              <b>Paste the configuration and add the shortcut</b>
+              <p>
+                Paste what you just copied into the setup field and tap “Add Shortcut”. If it says the shortcut already
+                exists, replace the old Capy-Sync.
+              </p>
+              <figure>
+                <figcaption>What the import screen looks like</figcaption>
+                <div class="screen">
+                  <strong>Set up Capy-Sync</strong><span>Personal configuration <b>long-press → Paste</b></span
+                  ><span>Add Shortcut</span>
+                </div>
+              </figure>
+            </li>
+          </ol>
+          <p id="afterImport" hidden class="notice">
+            Come back to this page once the shortcut is added. The next step has a button that opens Capy-Sync so you
+            can pick apps.
+          </p>
+          <button type="button" id="installed">Added, check it</button>
+        </section>
+        <section id="apps" hidden>
+          <h1 tabindex="-1">Which apps' notifications go to Capy</h1>
+          <p class="lead">Allow during import only grants permission. You choose the apps on your iPhone.</p>
+          <p id="importReminder" hidden class="notice">
+            Just downloaded it? First open Capy-Sync from Files → Downloads, paste your personal configuration and tap
+            “Add Shortcut”, then come back here.
+          </p>
+          <a class="button" href="shortcuts://open-shortcut?name=Capy-Sync">Open Capy-Sync to pick apps ↗</a>
+          <p class="hint">Or open Shortcuts and tap <b>···</b> in the top-right corner of the Capy-Sync card.</p>
+          <ol class="guide">
+            <li>
+              <b>Tap the blue App in the top card</b>
+              <p>
+                Find the first card, the one with the red bell. Tap <b>the blue word after “from”</b> to pick an app,
+                such as WeChat. To pick more, tap the <b>+</b> next to it.
+              </p>
+              <figure class="ios-example">
+                <figcaption>The iPhone editor · first card at the top</figcaption>
+                <div class="trigger-example" aria-hidden="true">
+                  <strong><span class="bell">🔔</span> When I receive a notification</strong>
+                  <div class="trigger-controls">
+                    from <span class="ios-chip marked">App</span> <span class="ios-chip">+</span>
+                    <span class="ios-chevron">›</span>
+                  </div>
+                </div>
+              </figure>
+              <p>Once chosen, the blue word turns into the app's name. You can check or change it here later.</p>
+            </li>
+            <li>
+              <b>Tap the blue › circle on the same row and turn on Automation</b>
+              <p>Find <b>Automation</b> and switch it on (green).</p>
+              <figure class="ios-example">
+                <figcaption>Example with WeChat chosen and turned on</figcaption>
+                <div class="trigger-example" aria-hidden="true">
+                  <div class="trigger-controls">
+                    from <span class="ios-chip">WeChat</span> <span class="ios-chip">+</span>
+                    <span class="ios-chevron marked">›</span>
+                  </div>
+                  <div class="switch-row">Automation <span class="switch-on"></span></div>
+                </div>
+              </figure>
+            </li>
+          </ol>
+          <button type="button" id="appsDone">Apps chosen and on, check the connection</button>
+          <details>
+            <summary>No notification card at the top?</summary>
+            <p>
+              Make sure the iPhone runs iOS 27 or later. Go back to the install step, open the download this pairing
+              page offers, and replace the old Capy-Sync.
+            </p>
+          </details>
+          <button type="button" class="secondary" id="reinstall">Back to the install step</button>
+        </section>
+        <section id="verify" hidden>
+          <h1 tabindex="-1" id="resultTitle">Have your phone send its first sync</h1>
+          <div class="done" role="status" aria-live="polite">
+            <p id="dataState"></p>
+            <p id="noticeState" hidden></p>
+          </div>
+          <div id="completed" hidden>
+            <h2>Try it in the chat</h2>
+            <p id="tryChat"></p>
+            <button type="button" class="secondary" id="tips">Settings and scheduled sync</button>
+          </div>
+          <button type="button" class="secondary" id="editApps" hidden>Check or change notification apps</button>
+          <ol class="guide" id="instructions">
+            <li>
+              <b>Unlock your iPhone and tap Capy-Sync once</b>
+              <p>
+                In Shortcuts, tap the shortcut itself to run it. Allow the items you chose when asked. When it asks
+                about sending to your server you can choose “Always Allow”, so later syncs run on their own.
+              </p>
+              <a class="button secondary" href="shortcuts://run-shortcut?name=Capy-Sync">Run Capy-Sync once</a>
+              <p id="health" hidden>
+                No Health permission prompt? Tap “…” in the shortcut's top-right corner, tap “Allow Access” in the Find
+                Health Samples action, and run it again.
+              </p>
+            </li>
+            <li id="schedule" hidden>
+              <b>Want it to update every day?</b>
+              <p>
+                In Shortcuts → Automation, add a Time of Day automation, pick a daily time, choose “Run Immediately” and
+                run Capy-Sync.
+              </p>
+            </li>
+            <li>
+              <b>Back to your chat</b>
+              <p id="example">Send “Has my iPhone synced?” any time to check.</p>
+            </li>
+          </ol>
+          <div class="actions">
+            <button type="button" id="refresh">Check what arrived</button
+            ><button type="button" class="secondary" id="back">See the install steps</button>
+          </div>
+        </section>
+        <p class="feedback" id="status" role="status"></p>
+      </article>
+    </main>
+    <script src="./pair.js" defer></script>
+  </body>
+</html>
