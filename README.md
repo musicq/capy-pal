@@ -124,3 +124,7 @@ It can still send what it knows anywhere on the public internet; that isn't bloc
 pnpm test    # needs no database, Docker or API key
 pnpm check   # format, lint, types
 ```
+
+## License
+
+[MIT](LICENSE).
