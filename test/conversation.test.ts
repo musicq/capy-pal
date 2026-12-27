@@ -1,8 +1,10 @@
 import { fauxAssistantMessage, fauxText } from '@earendil-works/pi-ai';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HISTORY_BUDGET } from '../src/agent/compact.ts';
+import { readsAsThinking } from '../src/agent/thinking.ts';
 import { newId } from '../src/store/index.ts';
-import { messages, summaries } from '../src/store/schema.ts';
+import type { Tool } from '../src/agent/tools.ts';
+import { messages, summaries, turns } from '../src/store/schema.ts';
 import { answer, calls, fauxToolCall, lastSaid, sent, startApp, toolResultsIn, type App } from './helpers.ts';
 
 let app: App;
@@ -10,6 +12,11 @@ afterEach(async () => {
   await app?.stop();
   app = undefined as unknown as App;
 });
+
+const lookup: Tool = {
+  spec: { name: 'lookup', description: 'Looks it up', inputSchema: { type: 'object', properties: {} }, risk: 'read' },
+  run: () => ({ content: 'found' }),
+};
 
 const userId = async () => (await app.store.userAt('fake', 'u1'))!.id;
 
@@ -93,6 +100,113 @@ describe('what a turn is shown', () => {
     // once the retry worked there was nothing left to do: no call to narrate it
     expect(app.model.requests).toHaveLength(3);
     expect(app.model.pending()).toBe(1);
+  });
+});
+
+describe('notes taken along with the answer', () => {
+  const note = (text = 'Playing a hard game, stuck on the second boss') => fauxToolCall('mind_keep', { text });
+  const says = (text: string, ...c: ReturnType<typeof fauxToolCall>[]) =>
+    fauxAssistantMessage([fauxText(text), ...c], { stopReason: 'toolUse' });
+
+  it('end the turn: the model isn’t asked for more once it has answered', async () => {
+    app = await startApp();
+    app.model.script([
+      says('Roll towards him, not away.', note(), fauxToolCall('memory_save', { text: 'Plays on a controller' })),
+      answer('Ignore this line, that was already answered.'),
+    ]);
+    await app.chat.write('How do I beat the second boss?');
+    await app.gateway.idle();
+    expect(app.chat.texts()).toEqual(['Roll towards him, not away.']);
+    expect(app.model.pending()).toBe(1);
+  });
+
+  it('that failed are taken again, and then the turn ends', async () => {
+    app = await startApp();
+    app.model.script([
+      says('Roll towards him, not away.', note('too long '.repeat(40))),
+      calls(note()),
+      answer('Shortened it and noted.'),
+    ]);
+    await app.chat.write('How do I beat the second boss?');
+    await app.gateway.idle();
+    expect(app.chat.texts()).toEqual(['Roll towards him, not away.']);
+    expect(app.model.pending()).toBe(1);
+  });
+
+  it('don’t end it while the answer is still owed', async () => {
+    app = await startApp({ tools: [lookup] });
+    app.model.script([
+      says('Looking it up, a minute.', fauxToolCall('lookup', {}), note()),
+      calls(note()),
+      answer('Roll towards him, not away.'),
+    ]);
+    await app.chat.write('How do I beat the second boss?');
+    await app.gateway.idle();
+    expect(app.chat.texts()).toEqual(['Looking it up, a minute.', 'Roll towards him, not away.']);
+  });
+});
+
+describe('thinking written into the answer', () => {
+  const thinking =
+    'The key is in the tower? Hmm, no.\n\nLet me recall: there are four towers. He probably means the bell towers. Keep it short.';
+
+  it('is dropped, and the model asked again', async () => {
+    app = await startApp();
+    app.model.script([answer(`${thinking}It is under the tallest tower.`), answer('Under the tallest bell tower.')]);
+    await app.chat.write('Where is the key?');
+    await app.gateway.idle();
+    expect(app.chat.texts()).toEqual(['Under the tallest bell tower.']);
+    // the second request is the first again: nothing of the dropped one is in it
+    expect(app.model.requests[1]!.messages).toEqual(app.model.requests[0]!.messages);
+    const [turn] = await app.db.select().from(turns);
+    expect(turn).toMatchObject({ outcome: 'done', steps: 1 });
+    expect(turn!.usage![0]!.calls).toBe(2);
+  });
+
+  it('goes back to the model as thinking when the step also calls tools, which run', async () => {
+    app = await startApp({ tools: [lookup] });
+    app.model.script([
+      fauxAssistantMessage([fauxText(thinking), fauxToolCall('lookup', {})], { stopReason: 'toolUse' }),
+      answer('Under the tallest bell tower.'),
+    ]);
+    await app.chat.write('Where is the key?');
+    await app.gateway.idle();
+    expect(app.chat.texts()).toEqual(['Under the tallest bell tower.']);
+    const next = app.model.requests[1]!;
+    expect(toolResultsIn(next)).toEqual(['found']);
+    expect(next.messages.findLast(m => m.role === 'assistant')!.content).toMatchObject([
+      { type: 'thinking', thinking },
+      { type: 'toolCall', name: 'lookup' },
+    ]);
+  });
+
+  it('is taken as meant when it comes back a third time', async () => {
+    app = await startApp();
+    const monologue = 'Hmm. Let me think. To be, or not to be?';
+    app.model.script([answer(monologue), answer(monologue), answer(monologue), answer('never asked for')]);
+    await app.chat.write('Write me a line for an actor who hesitates');
+    await app.gateway.idle();
+    expect(app.chat.texts()).toEqual([monologue]);
+    expect(app.model.pending()).toBe(1);
+  });
+
+  it('is told from a normal reply by more than one mark', () => {
+    for (const text of [
+      thinking,
+      '不过我猜他指的是北边那座塔？\n\nHmm，那座塔在湖的东边。',
+      '等等，不是这个。用户问的是钥匙在哪。',
+      'The blue one works too.\n\nNow write concise answer. Let me be accurate about the price.',
+    ])
+      expect(readsAsThinking(text), text).toBe(true);
+    for (const text of [
+      'Let me check, two minutes.',
+      '我先查一下，两分钟。',
+      'Hmm, that one is a matter of taste.',
+      'She said the parcel arrives on Friday.',
+      '他说的是下周三，不是这周三。',
+      'Actually the museum is closed on Mondays; go on Tuesday.',
+    ])
+      expect(readsAsThinking(text), text).toBe(false);
   });
 });
 

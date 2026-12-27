@@ -11,11 +11,15 @@ import {
   type AgentLoopConfig,
   type AgentMessage,
   type AgentTool,
+  type StreamFn,
 } from '@earendil-works/pi-agent-core';
 import type { Api, AssistantMessage, Message, Model, SystemMessage, Tool, Usage } from '@earendil-works/pi-ai';
 import { addUsage, toPiThinking, type Llm, type ModelUsage, type Purpose } from './llm.ts';
 import type { Image } from '../channel.ts';
+import { readsAsThinking } from './thinking.ts';
 import type { ToolResult, ToolSpec } from './tools.ts';
+import { MEMORY_FORGET_TOOL, MEMORY_SAVE_TOOL } from './builtin/memory.ts';
+import { MIND_DROP_TOOL, MIND_KEEP_TOOL } from './builtin/mind.ts';
 import { PASS_TOOL } from './builtin/pass.ts';
 import { REACT_TOOL } from './builtin/react.ts';
 import { SHARE_PAGE_TOOL } from './builtin/share-page.ts';
@@ -28,6 +32,15 @@ import { TELL_TOOL } from './builtin/tell.ts';
  * to the user, 2026-12), and the turn ends with the step if the step's other calls worked too.
  */
 const SETTLING = new Set([SHARE_PAGE_TOOL, TELL_TOOL, PASS_TOOL]);
+
+/**
+ * Notes the agent keeps for itself. Taken in the step that gave the answer, they leave nothing to add: asked for one
+ * more step, the model talks to itself in front of the user ("ignore this line, that was already answered", 2026-12).
+ */
+const NOTES = new Set([MEMORY_SAVE_TOOL, MEMORY_FORGET_TOOL, MIND_KEEP_TOOL, MIND_DROP_TOOL]);
+
+/** How often an answer that reads as thinking is asked for again before it is taken as meant. */
+const MAX_REASKS = 2;
 
 /** Earlier conversation as the model sees it: what the user said and what the agent replied. */
 export interface HistoryMessage {
@@ -168,11 +181,12 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
   let tainted = input.tainted ?? false;
   let hitLimit = false;
   let text = '';
-  let stepText = '';
   /** this step's words went out to the user */
   let stepSpoke = false;
   /** a settling call worked: anything written after it is the model talking to itself (SETTLING) */
   let settled = false;
+  /** the user has their answer, and since then only notes were taken (NOTES) */
+  let answered = false;
 
   let queuedSteering: AgentMessage[] | undefined;
   const readSteering = async (): Promise<AgentMessage[]> => {
@@ -181,6 +195,7 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
     if (got.tainted) tainted = true;
     // something new to answer: what was settled was about what came before it
     settled = false;
+    answered = false;
     // the pictures ride on the last of the new messages
     return got.texts.map((t, i) => userMessage(t, Date.now(), i === got.texts.length - 1 ? got.images : undefined));
   };
@@ -224,7 +239,6 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
     convertToLlm: messages => messages as Message[],
     prepareRequest: async () => {
       step += 1;
-      stepText = '';
       stepSpoke = false;
       await sink.busy?.('thinking');
     },
@@ -270,6 +284,9 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
       // the step after the last working one was told why its calls didn't run; the one after that was its answer
       if (step > limits.maxSteps + 1) return { action: 'end' };
       const calls = message.content.filter(c => c.type === 'toolCall');
+      // a note that failed is taken again in a step of its own: the answer before it still stands
+      answered =
+        (stepSpoke || answered) && calls.every(c => NOTES.has(c.name) || (input.endAfter?.includes(c.name) ?? false));
       // Choosing to revisit a lead is a complete, silent outcome of an optional research turn.
       if (input.exploring && toolResults.some(r => r.toolName === REMINDER_SET_TOOL && !r.isError))
         return { action: 'end' };
@@ -285,7 +302,7 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
       if (
         !wordsOwed &&
         calls.length > 0 &&
-        (settled || calls.every(c => input.endAfter?.includes(c.name))) &&
+        (settled || calls.every(c => input.endAfter?.includes(c.name) || (answered && NOTES.has(c.name)))) &&
         toolResults.length === calls.length &&
         toolResults.every(r => !r.isError)
       ) {
@@ -297,11 +314,31 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
     },
   };
 
+  /**
+   * The model's stream, held back until the response is whole (nothing is shown as it streams), so that thinking
+   * written into the answer never gets as far as the user (thinking.ts).
+   */
+  const stream: StreamFn = async (model, context, opts) => {
+    for (let asked = 0; ; asked++) {
+      const response = await input.llm.stream(model, context, opts);
+      const m = await response.result();
+      if (m.stopReason === 'error' || m.stopReason === 'aborted') return response;
+      // where its words aren't sent anyway, there is nothing to keep back
+      if (input.exploring || settled || !readsAsThinking(wordsOf(m))) return response;
+      if (m.content.some(c => c.type === 'toolCall')) {
+        // the calls are what the step is for; its words go back to the model as what they are
+        m.content = m.content.map(c =>
+          c.type === 'text' ? { type: 'thinking', thinking: c.text, thinkingSignature: 'reasoning_content' } : c,
+        );
+        return response;
+      }
+      if (asked >= MAX_REASKS) return response;
+      addUsage(usage, m);
+    }
+  };
+
   const onEvent = async (ev: AgentEvent) => {
-    if (ev.type === 'message_update') {
-      const e = ev.assistantMessageEvent;
-      if (e.type === 'text_delta') stepText += e.delta;
-    } else if (ev.type === 'message_end') {
+    if (ev.type === 'message_end') {
       const m = ev.message;
       if (!('role' in m) || m.role !== 'assistant') return;
       // a failed or cut-off call's half sentence isn't something to send
@@ -312,8 +349,7 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
       // a step that settles what is said (a page, words told, nothing) says it through that call; and after one has
       // worked, the rest is narration
       if (input.exploring || settled || m.content.some(c => c.type === 'toolCall' && SETTLING.has(c.name))) return;
-      const words = stepText.trim();
-      stepText = '';
+      const words = wordsOf(m).trim();
       if (!words) return;
       text += text ? `\n\n${words}` : words;
       // a step's words go out before its tools run, so the user hears how it's going
@@ -345,7 +381,7 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
       config,
       onEvent,
       signal,
-      input.llm.stream,
+      stream,
     );
   } catch (e) {
     thrown = e;
@@ -389,6 +425,10 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
     usage,
     durationMs: Math.round(performance.now() - started),
   };
+}
+
+function wordsOf(m: AssistantMessage): string {
+  return m.content.flatMap(c => (c.type === 'text' ? [c.text] : [])).join('');
 }
 
 function userMessage(text: string, at = Date.now(), images?: Image[]): Message {

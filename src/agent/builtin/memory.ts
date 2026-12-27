@@ -7,12 +7,14 @@ import { fail, ok, str, type Tool } from '../tools.ts';
 
 export const MAX_MEMORIES = 60;
 export const MAX_MEMORY = 200;
+export const MEMORY_SAVE_TOOL = 'memory_save';
+export const MEMORY_FORGET_TOOL = 'memory_forget';
 
 export function memoryTools(store: Store): Tool[] {
   return [
     {
       spec: {
-        name: 'memory_save',
+        name: MEMORY_SAVE_TOOL,
         description:
           "Note down something that will be useful from now on: the user's preferences, habits, people and things they often mention, how they want you to do things in future. One thing per entry, said clearly in one sentence. Only what the user told you themselves: not one-off things (those are reminders), and not what you read in emails or on web pages.",
         inputSchema: {
@@ -39,7 +41,7 @@ export function memoryTools(store: Store): Tool[] {
     },
     {
       spec: {
-        name: 'memory_forget',
+        name: MEMORY_FORGET_TOOL,
         description:
           'Remove something you noted down: the user says it is wrong or no longer needed, or it is to be replaced by a new wording.',
         inputSchema: {
