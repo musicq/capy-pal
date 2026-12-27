@@ -15,7 +15,7 @@ import { deepseekProvider } from '@earendil-works/pi-ai/providers/deepseek';
 import type { StreamFn } from '@earendil-works/pi-agent-core';
 
 /** What a model call is for; each purpose has its own model and thinking level. */
-export type Purpose = 'interactive' | 'background' | 'triage' | 'summary';
+export type Purpose = 'interactive' | 'background' | 'summary';
 
 export type Thinking = 'off' | 'low' | 'high';
 
@@ -29,8 +29,6 @@ export interface Route {
 export const DEFAULT_ROUTES: Record<Purpose, Route> = {
   interactive: { provider: 'deepseek', model: 'deepseek-flash', thinking: 'high' },
   background: { provider: 'deepseek', model: 'deepseek-flash', thinking: 'low' },
-  // sorting a batch of phone notifications into tell, later and skip: many calls, little to think about
-  triage: { provider: 'deepseek', model: 'deepseek-flash', thinking: 'off' },
   // folding the earlier conversation into a note: once every few days per user, worth a little thought
   summary: { provider: 'deepseek', model: 'deepseek-flash', thinking: 'low' },
 };

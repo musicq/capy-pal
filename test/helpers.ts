@@ -39,7 +39,7 @@ export function scriptedModel() {
   const route = { provider: 'faux', model: 'scripted', thinking: 'off' as const };
   const llm = createLlm({
     providers: [faux.provider],
-    routes: { interactive: route, background: route, triage: route, summary: route },
+    routes: { interactive: route, background: route, summary: route },
   });
   return { llm, requests, script, pending: () => faux.getPendingResponseCount() };
 }

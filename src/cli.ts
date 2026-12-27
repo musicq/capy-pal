@@ -22,9 +22,7 @@ if (command !== 'chat') {
 const config = loadConfig();
 const fresh = flags.includes('--fresh');
 const verbose = flags.includes('--verbose');
-const { db, close } = await openDb(
-  fresh ? {} : { url: config.databaseUrl, dataDir: config.dataDir, computers: config.computers.map(createComputer) },
-);
+const { db, close } = await openDb(fresh ? {} : { url: config.databaseUrl, dataDir: config.dataDir });
 const store = createStore(db);
 // the terminal is one person: the first computer is theirs
 const computers = config.computers.slice(0, 1).map(createComputer);

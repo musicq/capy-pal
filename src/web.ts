@@ -1,4 +1,4 @@
-/** Browser-based account authorization and paired iPhone requests share this HTTP listener (DESIGN.md §8). */
+/** The HTTP listener for browser-based account authorization (DESIGN.md §8). */
 import { lookup } from 'node:dns/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { BlockList, isIPv4 } from 'node:net';

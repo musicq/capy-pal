@@ -44,7 +44,6 @@ describe('the thread', () => {
     const urls = [
       'https://t.me/capy?start=private',
       'https://capy.example/connect/once',
-      'https://capy.example/iphone/pair#code',
       'https://shop.example/offers?access_token=private',
       // what the user sees must be where it goes: a shortener, a look-alike spelling and another port all hide it
       'https://bit.ly/3abcd',

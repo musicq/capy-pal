@@ -66,7 +66,6 @@ export function createScheduler(options: SchedulerOptions) {
     // each watch runs on its own user's computer: one slow command doesn't hold up the others
     const watched = await Promise.all((await store.dueChecks(at)).map(w => watch(w, at)));
     fired += watched.filter(Boolean).length;
-    for (const { userId } of await store.dueAppNoticeUsers(at)) gateway.resume(userId);
     const minute = Math.floor(at.getTime() / 60_000);
     if (minute !== scannedMinute) {
       for (const user of await store.explorers()) {

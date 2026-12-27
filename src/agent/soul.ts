@@ -214,10 +214,9 @@ export function firstNote(tools: string[], language?: string | null): string {
     has('shell') &&
       'keeping an eye on something that takes a few days to turn out, and telling them when there is news',
   ].filter(Boolean);
-  const connect = [
-    has('connect') && 'email, calendar and files in their cloud drive (a Google account)',
-    has('iphone_connect') && 'the calendar, reminders and health data on their iPhone',
-  ].filter(Boolean);
+  const connect = [has('connect') && 'email, calendar and files in their cloud drive (a Google account)'].filter(
+    Boolean,
+  );
   const speak = !language
     ? 'English'
     : /^zh/i.test(language)

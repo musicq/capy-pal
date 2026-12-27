@@ -64,8 +64,8 @@ services:
     volumes:
       - assistant-data:/data
     ports:
-      # Google authorization and iPhone sync share this listener. For phone access, publish it through
-      # your HTTPS endpoint (README → Connect your own iPhone). Agent computer networks are refused.
+      # Google authorization. To open its links on a phone, publish it through your HTTPS endpoint
+      # (README → Connect a Google account). Agent computer networks are refused.
       - '127.0.0.1:8788:8788'
     sysctls:
       net.ipv4.ip_forward: 0

@@ -3,7 +3,6 @@
  * and every row but the dedupe table belongs to exactly one of them.
  * Change a table here, then `pnpm db:generate` writes the next migration into drizzle/.
  */
-import { sql } from 'drizzle-orm';
 import {
   bigint,
   bigserial,
@@ -17,8 +16,6 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import type { ShortcutSettings } from '../connect/shortcut-data.ts';
-import type { PhoneSnapshot, PhoneWrite } from '../connect/iphone-data.ts';
 import type { Attachment } from '../channel.ts';
 import type { ModelUsage } from '../agent/llm.ts';
 import type { ToolResult } from '../agent/tools.ts';
@@ -126,7 +123,7 @@ export const messages = pgTable(
   ],
 );
 
-export type InboxKind = 'message' | 'reaction' | 'wakeup' | 'action' | 'follow_up' | 'app_notice' | 'app_digest';
+export type InboxKind = 'message' | 'reaction' | 'wakeup' | 'action' | 'follow_up';
 
 /**
  * What waits for the agent, per user and in order: something the user wrote, a reminder that came due, an action they
@@ -153,11 +150,8 @@ export const inbox = pgTable(
   },
   t => [
     index('inbox_open').on(t.userId, t.seq),
-    // what a turn took: finished, retried or deferred by it (store.finish and the app notices), and never cleared away
+    // what a turn took: finished by it (store.finish), and never cleared away
     index('inbox_turn').on(t.turnId),
-    index('inbox_app_notices_due')
-      .on(t.at, t.userId)
-      .where(sql`turn_id is null and kind in ('app_notice','app_digest')`),
   ],
 );
 
@@ -365,38 +359,4 @@ export const connections = pgTable(
     createdAt: time('created_at').notNull().defaultNow(),
   },
   t => [uniqueIndex('connections_user_provider').on(t.userId, t.provider)],
-);
-
-/** An iPhone belongs to the user who issued its one-time pairing link. Re-pairing rotates its generation. */
-export const iphoneDevices = pgTable('iphone_devices', {
-  userId: text('user_id')
-    .primaryKey()
-    .references(() => users.id),
-  pairHash: text('pair_hash').unique(),
-  pairExpiresAt: time('pair_expires_at'),
-  deviceId: text('device_id').unique(),
-  tokenHash: text('token_hash').unique(),
-  receiptHash: text('receipt_hash').unique(),
-  receivedAt: time('received_at'),
-  notificationAt: time('notification_at'),
-  revision: integer('revision').notNull().default(0),
-  shortcut: jsonb('shortcut').$type<ShortcutSettings>(),
-  snapshot: jsonb('snapshot').$type<PhoneSnapshot>(),
-});
-
-// Historical table from migration 0005. Old queues are cleared when a user replaces or revokes a pairing.
-export const iphoneWrites = pgTable(
-  'iphone_writes',
-  {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
-      .notNull()
-      .references(() => iphoneDevices.userId, { onDelete: 'cascade' }),
-    deviceId: text('device_id').notNull(),
-    payload: jsonb('payload').$type<PhoneWrite>().notNull(),
-    status: text('status').$type<'pending' | 'claimed' | 'done' | 'failed' | 'canceled'>().notNull().default('pending'),
-    createdAt: time('created_at').notNull().defaultNow(),
-    expiresAt: time('expires_at').notNull(),
-  },
-  t => [index('iphone_writes_device').on(t.userId, t.deviceId, t.status, t.createdAt)],
 );

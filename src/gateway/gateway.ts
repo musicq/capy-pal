@@ -6,7 +6,6 @@
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import { reactionOn, type Channel, type Image, type Inbound, type MediaKind, type Quoted } from '../channel.ts';
-import { readAppNotices, deferAppNotifications } from '../agent/app-notifications.ts';
 import type { Computer } from '../computer.ts';
 import { createActions, decidedText, type Actions } from '../agent/builtin/actions.ts';
 import { fileTools, type SendFile } from '../agent/builtin/files.ts';
@@ -331,12 +330,7 @@ export function createGateway(options: GatewayOptions): Gateway {
   }
 
   /** Says something in the thread, wherever the user last wrote. The message as stored, or undefined when unsent. */
-  async function say(
-    userId: string,
-    turnId: string,
-    text: string,
-    { preview, privateNotice }: { preview?: boolean; privateNotice?: boolean } = {},
-  ) {
+  async function say(userId: string, turnId: string, text: string, { preview }: { preview?: boolean } = {}) {
     const where = await store.whereToReach(userId);
     const channel = where && channels.get(where.channel);
     if (!where || !channel) {
@@ -348,7 +342,6 @@ export function createGateway(options: GatewayOptions): Gateway {
       ({ externalIds } = await channel.send(where.address, { kind: 'text', text, ...(preview && { preview }) }));
     } catch (e) {
       // kept in the thread all the same: the agent did say it, and the next turn should know
-      if (privateNotice) return;
       log('send failed', { userId, channel: where.channel, error: String(e) });
     }
     // a text the app split in pieces is one message here; a reaction on its last piece is a reaction on it
@@ -362,41 +355,19 @@ export function createGateway(options: GatewayOptions): Gateway {
     const kind = items.some(i => i.kind === 'message' || i.kind === 'reaction') ? 'interactive' : 'background';
     const where = await store.whereToReach(user.id);
     const channel = where && channels.get(where.channel);
-    const notices = items.every(i => i.kind === 'app_notice' || i.kind === 'app_digest');
-    const retryAt = () => new Date(+now() + 5 * 60_000);
-    if (!where || !channel) {
-      if (notices)
-        await store.retryAppNotices(
-          turnId,
-          items.map(i => i.id),
-          retryAt(),
-        );
-      return log('nowhere to reach the user', { userId: user.id });
-    }
+    if (!where || !channel) return log('nowhere to reach the user', { userId: user.id });
 
     await store.startTurn({ id: turnId, userId: user.id, kind, own: exploring });
     const typing = () => {
       if (channel.capabilities.typing) channel.send(where.address, { kind: 'typing' }).catch(() => {});
     };
-    if (!exploring && !notices) typing();
-    const typingTimer = exploring || notices ? undefined : setInterval(typing, TYPING_EVERY_MS);
+    if (!exploring) typing();
+    const typingTimer = exploring ? undefined : setInterval(typing, TYPING_EVERY_MS);
     let lastSaid: string | undefined;
     let result: LoopResult | undefined;
     try {
-      let tools: Tool[];
-      if (notices) {
-        const { ready: loaded, retry } = await readAppNotices(computerOf(user), items);
-        await store.retryAppNotices(turnId, retry, retryAt());
-        items = loaded;
-        tools = [passTool, deferAppNotifications(store, items)];
-      } else {
-        tools = await toolsOf(user);
-      }
+      const tools = await toolsOf(user);
       const first = await ready(user, items);
-      if (!items.length || (notices && !(await store.appNoticePending(turnId)))) {
-        await store.endTurn(turnId, { outcome: 'done', steps: 0, toolCalls: 0, tainted: true, usage: [] });
-        return;
-      }
       result = await runTurn(
         { llm, store, tools, actions, gateSettings: options.gateSettings },
         {
@@ -410,39 +381,30 @@ export function createGateway(options: GatewayOptions): Gateway {
           ...(kind === 'interactive' && options.limits && { limits: options.limits }),
           sink: {
             say: async text => {
-              if (notices && !(await store.appNoticePending(turnId))) return;
-              const delivered = await say(user.id, turnId, text, { privateNotice: notices });
-              if (notices && !delivered) throw new Error('No channel for app notification reminder');
+              const delivered = await say(user.id, turnId, text);
               lastSaid = delivered?.id ?? lastSaid;
             },
           },
           // what the user writes while the turn runs joins it before the next model call
-          steering:
-            exploring || notices
-              ? undefined
-              : async () => {
-                  const more = await ready(user, await store.take(user.id, turnId));
-                  return {
-                    texts: more.items.map(i => steered(i, user.timezone)),
-                    images: more.items.flatMap(i => i.images ?? []),
-                    tainted: more.tainted,
-                  };
-                },
+          steering: exploring
+            ? undefined
+            : async () => {
+                const more = await ready(user, await store.take(user.id, turnId));
+                return {
+                  texts: more.items.map(i => steered(i, user.timezone)),
+                  images: more.items.flatMap(i => i.images ?? []),
+                  tainted: more.tainted,
+                };
+              },
         },
       );
     } catch (e) {
-      log('turn threw', { turnId, error: notices ? 'app notification turn failed' : String(e) });
+      log('turn threw', { turnId, error: String(e) });
     } finally {
       clearInterval(typingTimer);
     }
     if (!result || result.outcome === 'error' || result.outcome === 'timeout') {
-      if (notices && !lastSaid)
-        await store.retryAppNotices(
-          turnId,
-          items.map(i => i.id),
-          retryAt(),
-        );
-      log('turn failed', { turnId, outcome: result?.outcome, error: notices ? undefined : result?.error });
+      log('turn failed', { turnId, outcome: result?.outcome, error: result?.error });
       // only when nothing was said: a turn that spoke and then failed has already told the user something
       if (kind === 'interactive' && !result?.text) await say(user.id, turnId, TURN_FAILED);
     }
@@ -450,7 +412,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     if (lastSaid) await store.askedIn(turnId, lastSaid);
     await store.endTurn(turnId, {
       outcome: result?.outcome ?? 'error',
-      error: notices ? undefined : result?.error,
+      error: result?.error,
       steps: result?.steps ?? 0,
       toolCalls: result?.toolCalls ?? 0,
       tainted: result?.tainted ?? false,
@@ -466,7 +428,6 @@ export function createGateway(options: GatewayOptions): Gateway {
       // what they approved with a 👍 runs here, one thing at a time with their turns, and this turn hears how it went:
       // the reaction and its approval were stored together, so a 👍 taken just now has its approval in by now too
       if (await runApproved(userId)) items = [...items, ...(await store.take(userId, turnId))];
-      if (!items.length) items = await store.takeAppNotices(userId, turnId, now());
       if (!items.length) items = await store.take(userId, turnId, true);
       if (!items.length) return tidy(userId);
       const user = await store.user(userId);

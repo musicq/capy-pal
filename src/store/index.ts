@@ -375,17 +375,6 @@ function queries(db: Db) {
       return row!;
     },
 
-    /** The newest of the thread before this turn, oldest first: for a turn that needs only what was said lately. */
-    async history(userId: string, turnId: string, limit: number): Promise<Message[]> {
-      const rows = await db
-        .select()
-        .from(messages)
-        .where(and(eq(messages.userId, userId), isNotNull(messages.turnId), ne(messages.turnId, turnId)))
-        .orderBy(desc(messages.seq))
-        .limit(limit);
-      return rows.toReversed();
-    },
-
     // ── the inbox ──────────────────────────────────────────────────────────────────────────────────────────
     async enqueue(item: {
       userId: string;
@@ -432,91 +421,6 @@ function queries(db: Db) {
         return taken;
       });
       return rows.toSorted((a, b) => a.seq - b.seq);
-    },
-
-    async takeAppNotices(userId: string, turnId: string, now: Date) {
-      const ready = and(
-        eq(inbox.userId, userId),
-        inArray(inbox.kind, ['app_notice', 'app_digest']),
-        isNull(inbox.turnId),
-        lte(inbox.at, now),
-      );
-      const next = db
-        .select({ id: inbox.id })
-        .from(inbox)
-        .where(ready)
-        .orderBy(asc(inbox.at), asc(inbox.seq))
-        .limit(12);
-      return (
-        await db
-          .update(inbox)
-          .set({ turnId })
-          .where(and(ready, inArray(inbox.id, next)))
-          .returning()
-      ).toSorted((a, b) => a.seq - b.seq);
-    },
-
-    async dueAppNoticeUsers(now: Date) {
-      return db
-        .selectDistinct({ userId: inbox.userId })
-        .from(inbox)
-        .where(and(inArray(inbox.kind, ['app_notice', 'app_digest']), isNull(inbox.turnId), lte(inbox.at, now)));
-    },
-
-    async appNoticePending(turnId: string) {
-      const [row] = await db
-        .select({ id: inbox.id })
-        .from(inbox)
-        .where(and(eq(inbox.turnId, turnId), inArray(inbox.kind, ['app_notice', 'app_digest']), isNull(inbox.doneAt)))
-        .limit(1);
-      return !!row;
-    },
-
-    async retryAppNotices(turnId: string, ids: string[], at: Date) {
-      if (ids.length)
-        await db
-          .update(inbox)
-          .set({ turnId: null, at })
-          .where(and(eq(inbox.turnId, turnId), inArray(inbox.id, ids), isNull(inbox.doneAt)));
-    },
-
-    async deferAppNotices(userId: string, turnId: string, ids: string[], at: Date) {
-      await db.transaction(async tx => {
-        const items = await tx
-          .select()
-          .from(inbox)
-          .where(
-            and(
-              eq(inbox.userId, userId),
-              eq(inbox.turnId, turnId),
-              eq(inbox.kind, 'app_notice'),
-              inArray(inbox.id, ids),
-              isNull(inbox.doneAt),
-            ),
-          )
-          .for('update');
-        if (!items.length) return;
-        const [scheduled] = await tx
-          .select({ at: inbox.at })
-          .from(inbox)
-          .where(and(eq(inbox.userId, userId), eq(inbox.kind, 'app_digest'), isNull(inbox.turnId)))
-          .orderBy(asc(inbox.at))
-          .limit(1);
-        const due = scheduled && scheduled.at < at ? scheduled.at : at;
-        await tx
-          .insert(inbox)
-          .values(
-            items.map(i => ({
-              id: 'inb_app_digest_' + i.text,
-              kind: 'app_digest' as const,
-              userId,
-              text: i.text,
-              tainted: true,
-              at: due,
-            })),
-          )
-          .onConflictDoNothing();
-      });
     },
 
     async finish(turnId: string): Promise<void> {

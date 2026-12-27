@@ -74,7 +74,7 @@ export function sharePageTool(
         /(?:^|\.)(?:localhost|local|internal|ts\.net|t\.me|telegram\.me|accounts\.google\.com|drive\.google\.com|docs\.google\.com|mail\.google\.com)$/.test(
           host,
         ) ||
-        /\/(?:connect|oauth|authorize|invite|iphone\/pair)(?:\/|$)/i.test(url.pathname) ||
+        /\/(?:connect|oauth|authorize|invite)(?:\/|$)/i.test(url.pathname) ||
         Array.from(url.searchParams.keys()).some(k =>
           /token|secret|signature|password|credential|auth|^(?:key|code|state|start|sig)$/i.test(k),
         ) ||

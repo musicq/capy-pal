@@ -11,8 +11,6 @@ import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator';
 import { drizzle as drizzlePostgres } from 'drizzle-orm/postgres-js';
 import { migrate as migratePostgres } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
-import { migratePhoneNotices } from './migrate-phone-notices.ts';
-import type { Computer } from '../computer.ts';
 import * as schema from './schema.ts';
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
@@ -25,7 +23,6 @@ export interface OpenDb {
 const migrationsFolder = fileURLToPath(new URL('../../drizzle', import.meta.url));
 
 export interface DbOptions {
-  computers?: Computer[];
   /** postgres://…; when absent, PGlite */
   url?: string;
   /** PGlite's folder; when absent too, the database lives in memory */
@@ -36,13 +33,11 @@ export async function openDb(options: DbOptions = {}): Promise<OpenDb> {
   if (options.url) {
     const sql = postgres(options.url, { onnotice: () => {} });
     const db = drizzlePostgres(sql, { schema });
-    await migratePhoneNotices(db, options.computers ?? []);
     await migratePostgres(db, { migrationsFolder });
     return { db, close: () => sql.end() };
   }
   const lite = new PGlite(options.dataDir);
   const db = drizzlePglite(lite, { schema });
-  await migratePhoneNotices(db, options.computers ?? []);
   await migratePglite(db, { migrationsFolder });
   return { db, close: () => lite.close() };
 }

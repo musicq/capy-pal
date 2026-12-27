@@ -7,8 +7,6 @@ import type { Channel } from './channel.ts';
 import { createTelegram, TELEGRAM } from './channels/telegram.ts';
 import { createComputer } from './computer.ts';
 import { createGoogleConnector } from './connect/account.ts';
-import { createPhoneConnector } from './connect/iphone.ts';
-import { createPhoneStore } from './store/iphone.ts';
 import { createGoogle } from './connect/google.ts';
 import { loadConfig, log } from './config.ts';
 import { createGateway, type Gateway } from './gateway/gateway.ts';
@@ -28,7 +26,7 @@ if (!channels.length) {
 }
 
 const computers = config.computers.map(createComputer);
-const { db, close } = await openDb({ url: config.databaseUrl, dataDir: config.dataDir, computers });
+const { db, close } = await openDb({ url: config.databaseUrl, dataDir: config.dataDir });
 const store = createStore(db);
 const allow = new Set(config.telegram?.allow ?? []);
 for (const [i, computer] of computers.entries()) {
@@ -57,13 +55,6 @@ const google =
     log,
   });
 
-const iphone = createPhoneConnector(
-  createPhoneStore(db, computers),
-  config.web.publicUrl,
-  userId => gateway.resume(userId),
-  log,
-);
-
 const llm = createLlm();
 const gateway: Gateway = createGateway({
   store,
@@ -72,7 +63,7 @@ const gateway: Gateway = createGateway({
   computers,
   privateWebOrigin: config.web.publicUrl,
   tools: config.deepseekKey ? webTools(createWeb({ apiKey: config.deepseekKey })) : [],
-  toolsFor: async user => [...((await google?.tools(user)) ?? []), ...(await iphone.tools(user.id))],
+  toolsFor: async user => (await google?.tools(user)) ?? [],
   admits: (channel, address) => channel === TELEGRAM && (allow.has('*') || allow.has(address)),
   claims: m => {
     if (!pairing || m.kind !== 'text' || m.channel !== TELEGRAM) return false;
@@ -87,8 +78,8 @@ const gateway: Gateway = createGateway({
 const stop = new AbortController();
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => stop.abort());
 createScheduler({ store, gateway, log }).start(stop.signal);
-if (google || new URL(config.web.publicUrl).protocol === 'https:') {
-  // Keep the phone and OAuth endpoints outside every agent computer's reach.
+if (google) {
+  // Keep the OAuth endpoints outside every agent computer's reach.
   const seats = await networksOf(
     config.computers.map(c => c.url),
     log,
@@ -96,7 +87,7 @@ if (google || new URL(config.web.publicUrl).protocol === 'https:') {
   await startWeb(
     {
       port: config.web.port,
-      handlers: [iphone.http, ...(google ? [google.http] : [])],
+      handlers: [google.http],
       refuses: address => seats.check(address),
       log,
     },

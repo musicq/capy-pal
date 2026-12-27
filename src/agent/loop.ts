@@ -103,7 +103,6 @@ export interface LoopInput {
   purpose: Purpose;
   /** Optional research stays silent until it has a final answer or shares its find. */
   exploring?: boolean;
-  appNotices?: boolean;
   turnId: string;
   /** the leading system prompt; keep it stable across turns so the provider's prefix cache hits */
   system: string;
@@ -345,7 +344,6 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
       if (m.stopReason === 'error' || m.stopReason === 'aborted') return;
       // Optional research only publishes a deliberate share. Plain model text (including a recap of a
       // failed check instead of a pass) stays off the user's phone.
-      if (input.appNotices && m.content.some(c => c.type === 'toolCall')) return;
       // a step that settles what is said (a page, words told, nothing) says it through that call; and after one has
       // worked, the rest is narration
       if (input.exploring || settled || m.content.some(c => c.type === 'toolCall' && SETTLING.has(c.name))) return;
@@ -410,7 +408,7 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
 
   // stopped mid-work with its last step silent: earlier words ("I'll make you a guide") don't say that it stopped
   const lastSpoke = last?.content.some(c => c.type === 'text' && c.text.trim());
-  if (!input.exploring && !input.appNotices && !settled && outcome === 'max_steps' && !lastSpoke) {
+  if (!input.exploring && !settled && outcome === 'max_steps' && !lastSpoke) {
     text = text ? `${text}\n\n${MAX_STEPS_TEXT}` : MAX_STEPS_TEXT;
     await sink.say(MAX_STEPS_TEXT);
   }

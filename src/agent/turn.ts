@@ -9,7 +9,6 @@ import type { Capabilities, Image } from '../channel.ts';
 import { localDay } from '../lib/time.ts';
 import type { Store, User } from '../store/index.ts';
 import type { InboxKind } from '../store/schema.ts';
-import { APP_NOTICES_GUIDANCE } from './app-notifications.ts';
 import { APPROVE_TOOL, type Actions } from './builtin/actions.ts';
 import { SEND_FILE_TOOL } from './builtin/files.ts';
 import { memorySection } from './builtin/memory.ts';
@@ -45,8 +44,6 @@ const explorationTools = new Set([
   PASS_TOOL,
 ]);
 
-/** sorting phone notifications needs what was said lately, not the whole conversation */
-const NOTICE_HISTORY_MESSAGES = 8;
 /** what goes out as separate messages: a handful of short ones; more or longer than this is one message */
 const BUBBLES = 5;
 const BUBBLE_CHARS = 300;
@@ -86,7 +83,6 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<LoopRes
   const { turnId, user } = input;
   const now = input.now ?? new Date();
   const background = input.kind === 'background';
-  const appNotices = background && input.items.every(i => i.kind === 'app_notice' || i.kind === 'app_digest');
   const exploring = background && input.items.every(i => i.kind === 'follow_up');
   // what the user did this turn: wrote, or put a reaction on something the agent said
   const said = input.items.filter(i => i.kind === 'message' || i.kind === 'reaction');
@@ -101,15 +97,12 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<LoopRes
 
   const [memory, mind, landings, pending, reminders, conversation, heard] = await Promise.all([
     memorySection(store, user.id),
-    // sorting phone notifications is no place for the agent's own concerns
-    appNotices ? undefined : mindSection(store, user.id, user.timezone),
+    mindSection(store, user.id, user.timezone),
     // only its own time is about whether to reach out
     exploring ? store.landings(user.id, now) : undefined,
     actions.section(user.id, now),
     store.wakeups(user.id),
-    appNotices
-      ? store.history(user.id, turnId, NOTICE_HISTORY_MESSAGES).then(messages => ({ summary: undefined, messages }))
-      : store.conversation(user.id, turnId, MAX_ROWS),
+    store.conversation(user.id, turnId, MAX_ROWS),
     // before what this turn is reading: a turn they write in is measured from their last word before it
     store.lastHeard(user.id, turnId),
   ]);
@@ -130,8 +123,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<LoopRes
     channel: input.channel.id,
     capabilities: input.channel.capabilities,
     first,
-    // sorting phone notifications has its own rules; it isn't the agent reaching out
-    ...(silentMs >= QUIET_MS && !appNotices && { silentDays: Math.floor(silentMs / 86_400_000) }),
+    ...(silentMs >= QUIET_MS && { silentDays: Math.floor(silentMs / 86_400_000) }),
     spoke: said.length > 0,
     tools: tools.map(t => t.spec.name),
     language: user.language,
@@ -140,7 +132,6 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<LoopRes
     landings,
   });
   const sections: Record<string, string> = {
-    ...(appNotices && { app_notifications: APP_NOTICES_GUIDANCE }),
     profile: `<user_profile>\n${profileSection(user)}\n</user_profile>`,
     ...(memory && { memory: `<memory>\nWhat you remember:\n${memory}\n</memory>` }),
     ...(mind && {
@@ -171,9 +162,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<LoopRes
 
   return runLoop({
     llm: deps.llm,
-    purpose: appNotices ? 'triage' : input.kind,
+    purpose: input.kind,
     exploring,
-    appNotices,
     turnId,
     system: SOUL,
     sections,
@@ -217,7 +207,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput): Promise<LoopRes
     },
     signal: input.signal,
     steering: input.steering,
-    onToolCall: appNotices ? undefined : r => store.recordToolCall({ ...r, turnId, userId: user.id }),
+    onToolCall: r => store.recordToolCall({ ...r, turnId, userId: user.id }),
     // a reaction is an answer in itself, and so is a file with its caption; and so is choosing to say nothing
     endAfter: [REACT_TOOL, SEND_FILE_TOOL, PASS_TOOL, SHARE_PAGE_TOOL, TELL_TOOL],
   });
