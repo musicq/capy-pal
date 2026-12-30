@@ -138,8 +138,11 @@ const APPROVING = new Set(['👍', '👌', '❤', '❤️']);
 const REJECTING = new Set(['👎']);
 /** Telegram shows "typing" for five seconds at most; refresh a little before */
 const TYPING_EVERY_MS = 4_000;
-/** a fold is one model call over a few days of talk; past this it is tried again next time */
-const FOLD_TIMEOUT_MS = 180_000;
+/**
+ * a fold is one model call over a few days of talk, and a few dozen shorter ones when the content filter refuses some of
+ * it; past this it is tried again next time
+ */
+const FOLD_TIMEOUT_MS = 360_000;
 
 export function createGateway(options: GatewayOptions): Gateway {
   const { store, llm } = options;
@@ -460,7 +463,8 @@ export function createGateway(options: GatewayOptions): Gateway {
     const signal = AbortSignal.any([AbortSignal.timeout(FOLD_TIMEOUT_MS), ...(stopped ? [stopped] : [])]);
     const run = (async () => {
       const user = await store.user(userId);
-      if (user && (await fold({ store, llm }, user, signal))) log('folded', { userId });
+      const folded = user && (await fold({ store, llm }, user, signal));
+      if (folded) log('folded', { userId, ...folded });
     })()
       .catch(e => log('fold failed', { userId, error: String(e) }))
       .finally(() => folding.delete(userId));

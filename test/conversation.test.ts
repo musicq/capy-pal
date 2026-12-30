@@ -346,4 +346,65 @@ describe('folding the earlier conversation', () => {
     await app.gateway.idle();
     expect(await app.db.select().from(summaries)).toHaveLength(1);
   });
+
+  /** talk past the budget, then a message whose fold meets a content filter that refuses what `refuses` says */
+  async function foldThroughFilter(refuses: (said: string, call: number) => boolean) {
+    app = await startApp();
+    app.model.script([answer('Morning.')]);
+    await app.chat.write('Good morning');
+    await app.gateway.idle();
+    await pastDays(await userId(), Math.ceil(HISTORY_BUDGET / 120));
+    const folds: string[] = [];
+    app.model.script([
+      answer('Right here.'),
+      ...Array.from({ length: 100 }, () => (context: Parameters<typeof lastSaid>[0]) => {
+        const said = lastSaid(context);
+        folds.push(said);
+        return refuses(said, folds.length)
+          ? fauxAssistantMessage(fauxText('## What we'), {
+              stopReason: 'error',
+              errorMessage: 'Provider finish_reason: content_filter',
+            })
+          : answer('## What we talked about\nMany things.');
+      }),
+    ]);
+    await app.chat.write('You there?');
+    await app.gateway.idle();
+    return folds;
+  }
+
+  it('leaves out only the messages the content filter refuses, and says in the note that they are missing', async () => {
+    const folds = await foldThroughFilter(said => /Thing 7:|Reply to thing 40\./.test(said));
+
+    const last = folds.at(-1)!;
+    expect(last).not.toContain('Thing 7:');
+    expect(last).not.toContain('Reply to thing 40.');
+    expect(last.match(/could not be included/g)).toHaveLength(2);
+    // everything around them is still in it
+    for (const kept of ['Thing 6:', 'Reply to thing 7.', 'Thing 8:', 'Thing 40:', 'Thing 41:'])
+      expect(last).toContain(kept);
+
+    const [note, ...more] = await app.db.select().from(summaries);
+    expect(more).toHaveLength(0);
+    expect(note!.text).toContain('Many things.');
+    expect(note!.text).toMatch(/Missing from these notes: 2 of the messages from 12-01 08:00, 12-02 17:00\./);
+    // what the search cost is counted with the note
+    expect(note!.usage![0]!.calls).toBe(folds.length);
+    expect(app.logs.some(l => l.startsWith('folded') && l.includes('"leftOut":2'))).toBe(true);
+  });
+
+  it('finds them even when the filter lets them through once', async () => {
+    // calls 2 and 3 are the first look at the two halves
+    const folds = await foldThroughFilter((said, call) => (call > 3 && said.includes('Thing 7:')) || call === 1);
+    expect(folds.at(-1)).not.toContain('Thing 7:');
+    const [note] = await app.db.select().from(summaries);
+    expect(note!.text).toContain('Missing from these notes: 1 of the messages');
+  });
+
+  it('gives up after a bounded number of calls when the filter refuses everything', async () => {
+    const folds = await foldThroughFilter(() => true);
+    expect(folds.length).toBeLessThanOrEqual(61);
+    expect(app.logs.some(l => l.startsWith('fold failed') && l.includes('too many places'))).toBe(true);
+    expect(await app.db.select().from(summaries)).toHaveLength(0);
+  });
 });

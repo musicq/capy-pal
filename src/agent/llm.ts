@@ -100,13 +100,38 @@ export function addUsage(totals: ModelUsage[], m: AssistantMessage): void {
   row.reasoning += m.usage.reasoning ?? 0;
 }
 
-/** One answer to one prompt, without tools: the text and what it cost, or why there is none. */
+/** Adds usage already counted per model to other totals. */
+export function mergeUsage(totals: ModelUsage[], more: ModelUsage[]): void {
+  for (const m of more) {
+    const row = totals.find(t => t.provider === m.provider && t.model === m.model);
+    if (!row) {
+      totals.push({ ...m });
+      continue;
+    }
+    row.calls += m.calls;
+    row.input += m.input;
+    row.cacheRead += m.cacheRead;
+    row.output += m.output;
+    row.reasoning += m.reasoning;
+  }
+}
+
+/**
+ * How a provider's content filter shows in pi's error: it cut the answer short (the finish reason), or DeepSeek turned
+ * the request down at the door.
+ */
+const FILTERED = /finish_reason: content_filter|Content Exists Risk/i;
+
+/**
+ * One answer to one prompt, without tools: the text and what it cost, or why there is none. `filtered`: the provider's
+ * content filter refused it, so asking the same again won't help.
+ */
 export async function complete(
   llm: Llm,
   purpose: Purpose,
   request: { system: string; prompt: string },
   signal?: AbortSignal,
-): Promise<{ text: string; usage: ModelUsage[]; error?: string }> {
+): Promise<{ text: string; usage: ModelUsage[]; error?: string; filtered?: boolean }> {
   const { model, thinking } = llm.route(purpose);
   const context = normalizeContext({
     systemPrompt: request.system,
@@ -115,8 +140,10 @@ export async function complete(
   const message = await (await llm.stream(model, context, { reasoning: toPiThinking(thinking), signal })).result();
   const usage: ModelUsage[] = [];
   addUsage(usage, message);
-  if (message.stopReason === 'error' || message.stopReason === 'aborted')
-    return { text: '', usage, error: message.errorMessage ?? message.stopReason };
+  if (message.stopReason === 'error' || message.stopReason === 'aborted') {
+    const error = message.errorMessage ?? message.stopReason;
+    return { text: '', usage, error, filtered: message.stopReason === 'error' && FILTERED.test(error) };
+  }
   const text = message.content.flatMap(c => (c.type === 'text' ? [c.text] : [])).join('');
   return { text, usage };
 }
